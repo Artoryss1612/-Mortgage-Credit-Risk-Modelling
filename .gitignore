@@ -1,0 +1,11 @@
+# Local credentials
+.env
+.env.*
+!.env.example
+
+# Private mortgage records and generated work
+/data/
+/outputs/
+/models/
+/artifacts/
+*.log
