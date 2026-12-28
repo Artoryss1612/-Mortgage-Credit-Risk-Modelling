@@ -1,19 +1,21 @@
 # Freddie Mac mortgage credit risk and loss forecasting
 
-**Phase 0 complete · Planning only.** [Data dictionary](DATASET.md) · [Learning log](PROJECT_LOG.md)
+**Phase 1 complete · Full 2015 Standard dataset.** [Data dictionary](DATASET.md) · [Learning log](PROJECT_LOG.md) · [Quality report](#verified-full-year-import)
+
+For Phase 2 open only `data/development.duckdb` in read-only mode. The full database contains the reserved 2024 test records. Keep them out of exploration and model selection through Phase 6.
 
 Can a mortgage risk team anticipate serious repayment problems and estimate the dollar losses it will see across its portfolio? Each month the team needs to know where risk is concentrated, whether its forecasts are reliable and which groups deserve closer review.
 
-The planned deliverable is a portfolio dashboard backed by a reproducible monthly forecast. It will compare predictions with later outcomes, identify the largest sources of error and show how much of the portfolio has reliable outcome data. No loan files have been downloaded or analysed. All design choices below are proposals for review.
+The planned deliverable is a portfolio dashboard backed by a reproducible monthly forecast. It will compare predictions with later outcomes, identify the largest sources of error and show how much of the portfolio has reliable outcome data. The project uses Python, DuckDB and the full 2015 Standard archive.
 
-## What we would predict
+## Approved forecast definitions
 
 Imagine freezing the information available at the end of a month. Create one record for each eligible mortgage, make predictions and then look forward to score them. The same mortgage can appear in several months. A portfolio total always uses one snapshot at a time.
 
-| Proposed question | How we would measure it | How we would judge it |
+| Question | How we will measure it | How we will judge it |
 |---|---|---|
-| Which active mortgages below 90 days overdue will reach 90 or more days overdue in the next 12 months? | Find the first qualifying monthly status in that window. This is our proposed indicator of serious delinquency. It can include repeat episodes. | Compare predicted probabilities with observed frequencies and check how many events fall in the team's review queue. |
-| How much net loss will Freddie Mac report on qualifying exits in the next 12 months? | Follow all active mortgages, including those already seriously overdue, and attach the signed reported loss to qualifying exits. Use a consistent reporting cutoff. | Compare predicted and observed dollar totals for each snapshot and group. Report missing outcomes alongside the comparison. |
+| Which active mortgages below 90 days overdue will reach 90 or more days overdue in the next 12 months? | Start with status 00–02. Look for the first numeric status of 03 or higher in months 1–12 after scoring. Repeat episodes can qualify. | Compare predicted probabilities with observed frequencies and check how many events fall in the team's review queue. |
+| How much net loss will Freddie Mac report on qualifying exits in the next 12 months? | Follow all active mortgages, including those already seriously overdue. Use the signed reported loss for codes 02, 03, 09 and 15 whose effective month falls in months 1–12 after scoring. | Compare predicted and observed dollar totals for each snapshot and group. Report missing outcomes alongside the comparison. |
 | When a mortgage falls seriously behind, how much principal is outstanding and how much is ultimately lost? | As an extension, follow a separate group from first observed serious delinquency through resolution. | Report how many recover, pay off, exit with losses or remain unresolved. Check whether enough cases have complete histories before modelling. |
 
 **Why two main forecasts?** A borrower may catch up after missing payments. A loan that exits this year may have fallen behind last year. Multiplying the first forecast by an average loss from the second group would mix different events. The main dollar forecast covers losses tied to exits during the window, even if reported later. It is a research measure, not a complete accounting provision.
@@ -29,18 +31,61 @@ Imagine freezing the information available at the end of a month. Create one rec
 
 Reviewed the [official dataset page](https://www.freddiemac.com/research/datasets/sf-loanlevel-dataset) and [field guide](https://www.freddiemac.com/fmac-resources/research/pdf/user_guide.pdf). Created this plan, a provisional dictionary and a learning log. No modelling libraries or hosting services have been selected.
 
-**Decisions for review before implementation** — Confirm the proposed 90-day threshold, 12-month windows, separate exit-loss forecast and starting sample. The thresholds are design choices, not findings. Start with older Standard sample files spanning multiple years to allow follow-up. Check event counts before expanding. Agree on tools before adding libraries and ask before major exclusions or changing outcomes.
+The forecast definitions and time split were approved in Phase 1. Review event counts before expanding. Ask before adding libraries, major exclusions or changing outcomes.
 
 ## Phase 1 · Data munging
 
 **Goal** — Build a trustworthy history for each loan.
 
-- Obtain sample files through Freddie Mac's Clarity portal after registration. Record release, cutoff, file names and permitted use. Keep source files private and publish reproducible instructions.
-- Inspect headers, units, missing codes and signs against the matching guide. Complete the dictionary for every imported column. Join origination records to monthly histories using the loan identifier. Check that the join preserves monthly row counts.
-- Check duplicate loan-months, gaps, impossible dates, status changes and exits. Trace individual examples through payoff, serious delinquency, recovery and sale. Record all exclusions and their effects.
-- Define when each field would have been available. Build separate tables for information available at scoring and subsequent outcomes. Assign early development periods and seal the latest eligible test periods before exploration.
+### Get the full 2015 archive
 
-**Deliverable and check** — Reproducible import, quality report and loan timelines. Account for every input row, reconcile eligible losses and document unresolved exceptions before training.
+1. Open [Freddie Mac's Single-Family Loan-Level Dataset](https://www.freddiemac.com/research/datasets/sf-loanlevel-dataset), select **Access Historical Data** and register or sign in to Clarity. Review the terms for the intended research use.
+2. On the SFLLD Data Download page, choose the full **Standard** dataset for 2015. Keep the original `historical_data_2015.zip` in the local `data/raw/` folder. Create the folder on a fresh checkout. Leave the ZIP intact and keep loan records out of Git.
+3. Record the release, performance cutoff, download date, filenames and permitted use. Match the release to the **File Layout** and **File Headers** in Freddie Mac's Resources section. Never combine overlapping releases without first checking for revisions.
+4. Check that all [quarterly pairs](DATASET.md#full-2015-archive) are present. Compare their field counts and key positions with the layout before assigning names. The first line contains data.
+
+For this run the archive was saved locally on 26 December 2026 according to file timestamps. The [official dataset page](https://www.freddiemac.com/research/datasets/sf-loanlevel-dataset) confirms performance through 30 June 2026. This matches the observed data and is consistent with the October 2026 Release 48 guide. The ZIP lacks an independently verified release label. The import report records member names and checksums. The project uses the data locally for non-commercial research subject to Freddie Mac's terms. Keep loan records private. Commercial redistribution requires licensing.
+
+### Run the full 2015 import
+
+Keep `data/raw/historical_data_2015.zip` intact. The importer opens the quarterly archives and temporarily writes one text file at a time under data/. Compare the release to the [July 2026 headers](https://www.freddiemac.com/fmac-resources/research/docs/file_headers_july_2026.zip) before running. Field counts alone cannot verify column order.
+
+From the project root in PowerShell, the first two commands set up a fresh environment. This workspace already has the environment installed.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m unittest -v
+.\.venv\Scripts\python.exe phase1.py
+.\.venv\Scripts\python.exe audit_loss.py
+.\.venv\Scripts\python.exe review.py
+.\.venv\Scripts\python.exe split.py
+```
+
+[Python](phase1.py) reads the ZIP without modifying it. [SQL](checks.sql) builds the history and checks. Successful runs replace the private database `data/mortgages_2015.duckdb` and summary `data/mortgages_2015.json`. Review the [quality fields](DATASET.md#local-import-and-quality-report) even when the run succeeds. Tests use disposable examples only.
+
+### Verified full-year import
+
+The 2015 Standard archive supplied 1,474,376 mortgages and 103,325,304 monthly records spanning January 2015 through June 2026. All monthly rows matched the register exactly once. No records were excluded.
+
+Of 3,513 qualifying exits, 3,441 reported amounts reconciled to the cent. The [disclosure check](audit_loss.py) found 39 blanks with defect settlement dates and 33 recent exits consistent with delayed disclosure. Neither group was filled with zero.
+
+The [review](review.sql) found 85 missing months across 18 loans. Only 20 of 1,868 differing exit dates concern qualifying loss exits. The [early timeline examples](timelines.sql) show payoff, recovery and sale. Rerun all follow-up scripts after rebuilding the database. The JSON describes the initial import. Subsequent review tables stay in DuckDB.
+
+Of 85,811,656 development snapshots, 1,027,662 have a coded exit in that month. The scoring index retains the other 84,783,994 loan-months and flags four balances for review. Of these loan-months, 84,279,259 have a status below 90 days overdue. Use the index as a starting population and review ambiguous records before constructing labels in Phase 3.
+
+### Time split and development access
+
+| Scoring months | Use |
+|---|---|
+| Jan 2015 – Sep 2022 | Development. The final forecast covers Oct 2022 – Sep 2023. |
+| Oct 2022 – Dec 2023 | No new development scores. Allow 12 months of follow-up and three months for delayed disclosure. |
+| Jan – Dec 2024 | Reserved for final evaluation in Phase 7. December's forecast covers Jan – Dec 2025 with a reporting allowance through Mar 2026. |
+| Jan 2025 – Jun 2026 | Outside development. Includes follow-up for reserved scores. |
+
+[The split script](split.py) builds a standalone file with [calendar, snapshot and event tables](DATASET.md#development-database). It verifies each month's row count and rejects insufficient follow-up. Only calendar dates extend beyond September 2023. The same mortgage can recur across periods. This tests later dates within one origination year. The three-month allowance cannot undo historical revisions or prove publication dates. No model has been trained.
+
+In development, using the approved effective date moves 49 loan-window entries across the forecast boundary for 14 loans. Check each score separately to avoid counting the same loss repeatedly. See [Step 15](PROJECT_LOG.md#phase-1-split).
 
 ## Phase 2 · Exploratory analysis
 
@@ -131,4 +176,4 @@ Reviewed the [official dataset page](https://www.freddiemac.com/research/dataset
 
 For example, if a model repeatedly underestimates losses for a group, quantify the gap against the baseline and report coverage. Test a revised forecast on later periods. Adopt it only if better dollar accuracy and stability justify the extra work. Model importance describes predictive usefulness. Claims that an intervention reduces losses need a separate causal study.
 
-At every checkpoint, update this README, the dictionary and the learning log. Review the questions, explain the step in your own words, commit outstanding changes and run `git push` to the project's configured GitHub repository. Stop and wait for “continue” before beginning the next phase.
+At every checkpoint, update this README, the dictionary and the learning log. Commit the phase locally and verify it. Review the questions and explain the step in your own words. The user runs `git push` to send commits to GitHub. Wait for “continue” before beginning the next phase.
